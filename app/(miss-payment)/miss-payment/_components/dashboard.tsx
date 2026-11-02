@@ -21,8 +21,8 @@ import InvoicesTable from "./invoices-table";
 import ExportButton from "./export-button";
 import { RefreshCw } from "lucide-react";
 
-type Tab = "All" | "October" | "September" | "August" | "July" | "June" | "May";
-const TABS: Tab[] = ["All", "October", "September", "August", "July", "June", "May"];
+type Tab = "All" | "November" | "October" | "September" | "August" | "July" | "June" | "May";
+const TABS: Tab[] = ["All", "November", "October", "September", "August", "July", "June", "May"];
 
 const KPI_LABELS: Record<KpiKey, string> = {
   outstanding: "High-value (≥ $500)",
@@ -226,9 +226,10 @@ export default function Dashboard() {
   }, [userFiltered, multiMonthSet, activeKpi, annotations, repeatBusinessSet]);
 
   const tabCounts = useMemo(() => {
-    const m: Record<Tab, number> = { All: rows.length, October: 0, September: 0, August: 0, July: 0, June: 0, May: 0 };
+    const m: Record<Tab, number> = { All: rows.length, November: 0, October: 0, September: 0, August: 0, July: 0, June: 0, May: 0 };
     for (const r of rows) {
-      if (r.invoiceMonth === "October") m.October++;
+      if (r.invoiceMonth === "November") m.November++;
+      else if (r.invoiceMonth === "October") m.October++;
       else if (r.invoiceMonth === "September") m.September++;
       else if (r.invoiceMonth === "August") m.August++;
       else if (r.invoiceMonth === "July") m.July++;
