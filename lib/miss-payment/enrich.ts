@@ -41,8 +41,15 @@ export function buildInvoiceRows(args: {
   baseSheet: { byCustomerId: Map<string, any>; byEntityId: Map<string, any> };
   /** Map<entity_id (lowercased), Ticket> — most-recent active ticket per entity. */
   ticketsByEntity?: Map<string, Ticket>;
+  /**
+   * Map<entity_id, IANA timezone string> — resolved via
+   * `lib/miss-payment/gbp-timezone.ts` from the customer's Google
+   * Business Profile (state + city) with a phone area-code fallback.
+   * Null-safe: missing entries render "—" in the UI.
+   */
+  timezoneByEntity?: Map<string, string>;
 }): InvoiceRow[] {
-  const { invoices, customers, subs, achTransactions, baseSheet, ticketsByEntity } = args;
+  const { invoices, customers, subs, achTransactions, baseSheet, ticketsByEntity, timezoneByEntity } = args;
 
   const achInvoiceIds = new Set<string>();
   for (const tx of achTransactions) {
@@ -89,6 +96,8 @@ export function buildInvoiceRows(args: {
       return "";
     })();
 
+    // (timezone resolution happens below, after entityId is finalized)
+
     // Prefer the cf_entity_id from the subscription (ground truth) over
     // whatever the BaseSheet row carries — they should agree, but the sub
     // binding wins if anything drifts.
@@ -99,6 +108,14 @@ export function buildInvoiceRows(args: {
     const latestTicket: LatestTicket | undefined = ticket
       ? { id: ticket.identifier, title: ticket.title, url: ticket.url }
       : undefined;
+
+    // 2026-12-04 — local-time column. Resolve the entity's IANA timezone
+    // from the GBP lookup map. Null when no signal is available; the UI
+    // renders a dash rather than defaulting to ET (which would show a
+    // plausibly-wrong local time for West Coast customers).
+    const timezone = (timezoneByEntity && entityId)
+      ? timezoneByEntity.get(entityId) || null
+      : null;
 
     return {
       customerId,
@@ -117,6 +134,7 @@ export function buildInvoiceRows(args: {
       phoneNumber: bs.phone_number || customer.phone || "",
       customerCompany: customer.company || bs.bizname || "",
       amountDue,
+      timezone,
       status,
       latestTicket,
     };

@@ -2,14 +2,16 @@
 
 /**
  * Miss Payment Beacon — invoices table.
- * 25 columns. Sortable on every chargebee-sourced field. Inline-editable
+ * 26 columns. Sortable on every chargebee-sourced field. Inline-editable
  * Will Pay / remarks / reason / ETA / AM Comment / Caller / Connection /
- * Comments / Old comments cells with blur-to-save. Linear ticket badge
- * in the last column when a join hit.
+ * Comments / Old comments cells with blur-to-save. Live Local-time
+ * column rendered client-side via Intl.DateTimeFormat (updates every
+ * 30s). Linear ticket badge in the last column when a join hit.
  */
 
 import { useMemo, useState } from "react";
 import type { InvoiceRow, AnnotationsMap, InvoiceAnnotation } from "@/lib/miss-payment/types";
+import LocalTime from "./local-time";
 
 type SortKey = keyof InvoiceRow | "";
 
@@ -129,13 +131,14 @@ export default function InvoicesTable({
 
   return (
     <div className="overflow-x-auto surface !p-0">
-      <table className="zoca-tbl w-full" style={{ minWidth: 2280 }}>
+      <table className="zoca-tbl w-full" style={{ minWidth: 2380 }}>
         <thead>
           <tr>
             {header("Customer Id", "customerId")}
             {header("Entity Id", "entityId")}
             {header("Biz name", "bizName")}
             {header("AM", "amName")}
+            <th>Local time</th>
             {header("Sub status", "subscriptionStatus")}
             {header("Cancelling at", "cancellingAt")}
             {header("Invoice #", "invoiceNumber")}
@@ -161,10 +164,10 @@ export default function InvoicesTable({
         </thead>
         <tbody>
           {loading && (
-            <tr><td colSpan={25} className="text-center text-zoca-textMuted py-8">Loading…</td></tr>
+            <tr><td colSpan={26} className="text-center text-zoca-textMuted py-8">Loading…</td></tr>
           )}
           {!loading && sorted.length === 0 && (
-            <tr><td colSpan={25} className="text-center text-zoca-textMuted py-8">No invoices match these filters.</td></tr>
+            <tr><td colSpan={26} className="text-center text-zoca-textMuted py-8">No invoices match these filters.</td></tr>
           )}
           {sorted.map((r) => {
             const a = annotations[r.invoiceNumber] || {};
@@ -175,6 +178,7 @@ export default function InvoicesTable({
                 <td className="font-mono text-[11px] text-zoca-textMuted">{r.entityId}</td>
                 <td className="font-semibold text-zoca-text">{r.bizName}</td>
                 <td>{r.amName}</td>
+                <td><LocalTime tz={r.timezone} /></td>
                 <td>{r.subscriptionStatus}</td>
                 <td>{r.cancellingAt}</td>
                 <td className="font-mono text-[11px] text-zoca-blueDeep">{r.invoiceNumber}</td>

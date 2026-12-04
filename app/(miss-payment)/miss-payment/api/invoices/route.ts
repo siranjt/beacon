@@ -32,6 +32,7 @@ import {
   type Ticket,
 } from "@/lib/miss-payment/tickets";
 import { buildInvoiceRows } from "@/lib/miss-payment/enrich";
+import { resolveTimezonesForEntities } from "@/lib/miss-payment/gbp-timezone";
 import type { InvoicesResponse } from "@/lib/miss-payment/types";
 import { getApiUser, requireRole } from "@/lib/customer/api-auth";
 
@@ -119,13 +120,58 @@ export async function GET(req: NextRequest) {
         send(controller, { type: "partial", rows: partial });
 
         // Phase 2 — per-customer and per-subscription Chargebee calls
-        // (batched concurrent fetches — see chunked() in chargebee.ts).
+        // (batched concurrent fetches — see chunked() in chargebee.ts) +
+        // the GBP timezone resolver running in parallel. The timezone
+        // lookup is a single Metabase Dataset API call covering every
+        // entity in the active book, so adding it here doesn't extend
+        // the critical path meaningfully.
         const customerIds = invoices.map((i: any) => i.customer_id).filter(Boolean);
         const subIds = invoices.map((i: any) => i.subscription_id).filter(Boolean);
-        const [customers, subs] = await Promise.all([
+
+        // Collect entity_ids we'll need timezones for. Prefer the sub's
+        // cf_entity_id (ground truth after the multi-loc fix) and fall
+        // back to the BaseSheet row keyed on customer_id.
+        const entityIdsForTz = new Set<string>();
+        const phonesByEntity = new Map<string, string | null>();
+        for (const inv of invoices) {
+          const cId = inv.customer_id || "";
+          const bsRow = baseSheet.byCustomerId.get(cId) || {};
+          const eid = (bsRow.entity_id || "").trim();
+          if (eid) {
+            entityIdsForTz.add(eid);
+            if (!phonesByEntity.has(eid)) {
+              phonesByEntity.set(eid, bsRow.phone_number || null);
+            }
+          }
+        }
+
+        const [customers, subs, timezoneByEntity] = await Promise.all([
           fetchCustomers(customerIds),
           fetchSubscriptions(subIds),
+          resolveTimezonesForEntities(Array.from(entityIdsForTz), phonesByEntity)
+            .catch((e) => {
+              console.warn("[miss-payment] timezone resolve failed:", e?.message || e);
+              return new Map<string, string>();
+            }),
         ]);
+
+        // After the sub fetch we have cf_entity_id for the ground-truth
+        // multi-loc binding — top up the timezone map for any entity we
+        // missed in the pre-fetch set. The resolver is idempotent and
+        // dedupes within one call, so pulling again for already-covered
+        // ids costs nothing.
+        const extra: string[] = [];
+        for (const inv of invoices) {
+          const sId = inv.subscription_id || "";
+          const cfId = (subs[sId]?.cf_entity_id || "").trim();
+          if (cfId && !timezoneByEntity.has(cfId)) extra.push(cfId);
+        }
+        if (extra.length) {
+          const topUp = await resolveTimezonesForEntities(extra, phonesByEntity).catch(
+            () => new Map<string, string>(),
+          );
+          for (const [k, v] of topUp) timezoneByEntity.set(k, v);
+        }
 
         const rows = buildInvoiceRows({
           invoices,
@@ -134,6 +180,7 @@ export async function GET(req: NextRequest) {
           achTransactions: achTx,
           baseSheet,
           ticketsByEntity,
+          timezoneByEntity,
         });
 
         const fetchedAt = new Date().toISOString();

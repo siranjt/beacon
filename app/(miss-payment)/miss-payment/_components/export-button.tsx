@@ -23,6 +23,10 @@ const HEADERS = [
   "Entity Id",
   "Biz name",
   "Am name",
+  // 2026-12-04 — Local time column shows the customer's current local
+  // time + IANA timezone at export time. Inserted next to Am name to
+  // mirror the in-app table's ordering.
+  "Local time",
   "Subscription status",
   "Cancelling at",
   "Invoice Number",
@@ -61,12 +65,40 @@ const HEADER_STYLE = {
   alignment: { horizontal: "center", vertical: "center" },
 };
 
+/**
+ * Format a row's local-time cell for Excel. We can't update inside a
+ * static xlsx workbook, so we snapshot at export time: "8:12 AM CST
+ * (America/Chicago)". The IANA zone is appended in parens so finance
+ * can audit which timezone each row used without decoding abbrev.
+ * Rows with no resolved timezone come through as a dash.
+ */
+function formatLocalTimeForExport(tz: string | null | undefined): string {
+  if (!tz) return "—";
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+      timeZone: tz,
+      timeZoneName: "short",
+    }).formatToParts(new Date());
+    const h = parts.find((p) => p.type === "hour")?.value ?? "";
+    const m = parts.find((p) => p.type === "minute")?.value ?? "";
+    const d = parts.find((p) => p.type === "dayPeriod")?.value ?? "";
+    const abbr = parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+    return `${h}:${m} ${d} ${abbr} (${tz})`;
+  } catch {
+    return tz;
+  }
+}
+
 function rowValues(r: InvoiceRow, ann: any) {
   return [
     r.customerId,
     r.entityId,
     r.bizName,
     r.amName,
+    formatLocalTimeForExport(r.timezone),
     r.subscriptionStatus,
     r.cancellingAt,
     r.invoiceNumber,
@@ -122,6 +154,7 @@ function styleSheet(XLSX: any, ws: any) {
     if (h === "Customer Email" || h === "Biz name" || h === "Customer Company") return { wch: 30 };
     if (h === "Ticket URL") return { wch: 60 };
     if (h === "Comments" || h === "Old comments" || h === "AM Comment" || h === "remarks" || h === "reason") return { wch: 25 };
+    if (h === "Local time") return { wch: 30 };
     if (h === "Will Pay/Will Not Pay") return { wch: 18 };
     if (h === "ETA") return { wch: 14 };
     return { wch: 18 };
